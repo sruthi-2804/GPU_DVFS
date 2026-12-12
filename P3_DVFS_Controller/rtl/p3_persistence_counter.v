@@ -9,9 +9,11 @@ module p3_persistence_counter #(
     input wire class_valid,
     input wire [1:0] workload_class,
 
-    output reg [1:0] stable_class,
-    output reg stable_valid
+    output reg [1:0] stable_class, //stores the last workload class that reached the persistence threshol
+    output reg stable_valid //becomes 1 when a class has persisted long enough
 );
+
+//stable_valid does not automatically return to 0 when the workload changes. Once asserted, it stays high until reset
 
     // Calculate counter width
     localparam integer COUNT_WIDTH =
@@ -39,15 +41,9 @@ module p3_persistence_counter #(
 
         else if (class_valid) begin
 
-            // Reject invalid workload class
-            if (workload_class == 2'b11) begin
-                persist_count   <= 0;
-                have_last_class <= 1'b0;
-            end
-
+         
             // First valid class or class changed
-            else if (!have_last_class ||
-                     workload_class != last_class) begin
+           if (!have_last_class || workload_class != last_class) begin
 
                 last_class      <= workload_class;
                 have_last_class <= 1'b1;

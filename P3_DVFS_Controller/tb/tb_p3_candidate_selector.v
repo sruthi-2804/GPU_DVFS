@@ -1,6 +1,9 @@
 
 `timescale 1ns / 1ps
 
+// Self-checking testbench for the candidate selector.
+// Checks every workload class against every valid current level.
+
 module tb_p3_candidate_selector;
 
     reg [1:0] workload_class; //Workload classes: idle,compute,memory,mixed

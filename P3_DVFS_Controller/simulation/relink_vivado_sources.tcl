@@ -24,7 +24,11 @@
 #     referencing them from the P1 checkout. In particular the copy of
 #     P1_PLL/rtl/p1_pll_transition_cost.v on the P3 branch is NOT added to the
 #     project, because that would define the module twice.
-#   - The synthesis top and the simulation top are preserved.
+#
+# TOPS
+#   Once the final top module and its testbench exist in the worktree, the
+#   synthesis top is set to p3_dvfs_top and the simulation top to
+#   tb_p3_dvfs_top. If either file is missing, the old tops are kept.
 #
 # The script is safe to run repeatedly: files already referenced from this
 # worktree are reported as ALREADY and left alone.
@@ -105,7 +109,12 @@ foreach t $targets {
     incr n_added
 }
 
-# Restore the tops exactly as they were.
+# Use the final P3 top and its testbench when both exist in the worktree,
+# otherwise restore the tops exactly as they were.
+if {[file exists "$repo/rtl/p3_dvfs_top.v"] && [file exists "$repo/tb/tb_p3_dvfs_top.v"]} {
+    set saved_top(sources_1) p3_dvfs_top
+    set saved_top(sim_1)     tb_p3_dvfs_top
+}
 foreach fs {sources_1 sim_1} {
     if {$saved_top($fs) ne ""} {
         set_property top $saved_top($fs) [get_filesets $fs]
@@ -114,7 +123,7 @@ foreach fs {sources_1 sim_1} {
 update_compile_order -fileset sources_1
 update_compile_order -fileset sim_1
 
-puts "\n--- Tops (preserved) ---"
+puts "\n--- Tops ---"
 puts "  sources_1: [get_property top [get_filesets sources_1]]"
 puts "  sim_1    : [get_property top [get_filesets sim_1]]"
 

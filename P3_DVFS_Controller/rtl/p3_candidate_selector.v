@@ -1,15 +1,22 @@
 
 `timescale 1ns / 1ps
 
-module p3_candidate_selector (
-    input wire [1:0] workload_class,
-    input wire [1:0] current_state,
+// Candidate selector.
+// Maps the workload class to the operating level it should run at.
+// Purely combinational.
+//
+// Workload class: 00 IDLE, 01 COMPUTE, 10 MEMORY, 11 MIXED (all valid)
 
-    output reg [1:0] candidate_state,
-    output wire transition_needed
+module p3_candidate_selector (
+    input wire [1:0] workload_class, // class to map (the stable class in the final top)
+    input wire [1:0] current_state,  // level the GPU is running at now
+
+    output reg [1:0] candidate_state, // level this workload wants
+    output wire transition_needed     // candidate is different from the current level
 );
 
     // GPU voltage/frequency operating states
+    // 2'b11 is not a valid operating state and is never selected
     localparam [1:0]
         LOW_STATE    = 2'b00,
         MEDIUM_STATE = 2'b01,

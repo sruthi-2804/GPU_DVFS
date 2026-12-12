@@ -1,13 +1,28 @@
 `timescale 1ns / 1ps
 
+// Switching detector.
+// Counts how many DVFS transitions finished recently and reports
+// frequent switching when there were SWITCH_THRESHOLD or more.
+//
+// Time is measured in workload epochs, not clock cycles.
+// The count covers the current epoch plus the last WINDOW_SIZE finished
+// epochs. With the LONG residency of 8 epochs, transitions that keep
+// coming every 8 epochs stay inside this window (epochs 0, 8 and 16),
+// so the controller stays in LONG residency while the workload keeps
+// toggling.
+//
+// Only one transition per epoch is recorded. In the final top this is
+// exact, because the residency timer keeps transitions at least
+// 2 epochs apart.
+
 module p3_switching_detector #(
-    parameter WINDOW_SIZE = 16,
-    parameter SWITCH_THRESHOLD = 3
+    parameter WINDOW_SIZE = 16,     // finished epochs remembered
+    parameter SWITCH_THRESHOLD = 3  // transitions that count as frequent
 )(
     input wire clk,
     input wire rst_n,
-    input wire epoch_done,
-    input wire transition_done,
+    input wire epoch_done,      // one pulse per workload epoch
+    input wire transition_done, // one pulse when the FSM commits a new level
 
     output wire frequent_switching
 );
@@ -34,10 +49,13 @@ module p3_switching_detector #(
     // STEP 1: Update transition history once per epoch
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
+            // Forget all earlier transitions
             transition_history <= 0;
             transition_pending <= 1'b0;
         end
         else if (epoch_done) begin
+            // Epoch ended: shift the history by one epoch and record
+            // whether this epoch had a transition
             transition_history <=
                 (transition_history << 1) | transition_seen;
             transition_pending <= 1'b0;
@@ -48,7 +66,9 @@ module p3_switching_detector #(
         end
     end
 
-    // STEP 2: Count transitions in the rolling window; the transition_history[i] takes the indices where the transtion occured (the outputs are 0s&1s only so helps with the cont)
+    // STEP 2: Count transitions in the rolling window
+    // Each bit of transition_history is 0 or 1, so adding the bits
+    // gives the number of epochs that had a transition.
     // The current epoch is included so the newest transition counts immediately
     always @(*) begin
         transition_count = transition_seen;

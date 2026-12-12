@@ -1,6 +1,10 @@
         
 `timescale 1ns / 1ps
 
+// Self-checking testbench for the switching detector.
+// Tests 1 to 11 hold epoch_done high, so one clock cycle is one epoch.
+// The later tests send separate epoch pulses.
+
 module tb_p3_switching_detector;
 
     reg clk;
@@ -176,12 +180,12 @@ module tb_p3_switching_detector;
         send_transition();
         check_output(1);
 
-        // After 11 more cycles, oldest event remains
-        // in the 16-cycle history.
+        // After 11 more epochs, oldest event remains
+        // in the 16-epoch history.
         wait_cycles(11);
         check_output(1);
 
-        // One more cycle removes the oldest event.
+        // One more epoch removes the oldest event.
         wait_cycles(1);
         check_output(0);
 
@@ -263,6 +267,79 @@ module tb_p3_switching_detector;
 
         send_epoch();
         check_output(0);
+
+        // TEST 16: Transitions 8 epochs apart stay frequent
+        // This is the spacing produced by the LONG residency.
+        // The window is the current epoch plus 16 finished epochs,
+        // so transitions in epochs 0, 8 and 16 are all counted.
+        $display("TEST 16: Transitions 8 epochs apart");
+
+        rst_n = 0;
+        check_output(0);
+        rst_n = 1;
+
+        send_transition();
+        repeat (8) send_epoch();
+        send_transition();
+        repeat (8) send_epoch();
+        check_output(0);
+
+        @(negedge clk);
+        transition_done = 1;
+        check_output(1);
+
+        @(negedge clk);
+        transition_done = 0;
+        check_output(1);
+
+        // The first transition leaves the window at the next epoch
+        send_epoch();
+        check_output(0);
+
+        // TEST 17: Transitions 9 epochs apart are not frequent
+        $display("TEST 17: Transitions 9 epochs apart");
+
+        rst_n = 0;
+        check_output(0);
+        rst_n = 1;
+
+        send_transition();
+        repeat (9) send_epoch();
+        send_transition();
+        repeat (8) send_epoch();
+
+        @(negedge clk);
+        transition_done = 1;
+        check_output(0);
+
+        @(negedge clk);
+        transition_done = 0;
+        check_output(0);
+
+        // TEST 18: Transition and epoch end in the same cycle
+        // The transition belongs to the epoch that is ending
+        $display("TEST 18: Transition together with epoch_done");
+
+        rst_n = 0;
+        check_output(0);
+        rst_n = 1;
+
+        @(negedge clk);
+        transition_done = 1;
+        epoch_done = 1;
+
+        @(negedge clk);
+        transition_done = 0;
+        epoch_done = 0;
+
+        tests = tests + 1;
+        if (uut.transition_pending !== 0 ||
+            uut.transition_history !== 1) begin
+            errors = errors + 1;
+            $display("FAIL: Test %0d, transition not recorded", tests);
+        end
+        else
+            $display("PASS: Test %0d, transition recorded with the epoch", tests);
 
         // Final results
         $display("--------------------------------");

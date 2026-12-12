@@ -1,7 +1,20 @@
 
 `timescale 1ns / 1ps
 
+// DVFS transition FSM.
+// Carries out an approved change of operating level in a safe order
+// and is the only owner of current_level.
+//
+//   Upshift   : raise the voltage first, then raise the frequency
+//   Downshift : lower the frequency first, then lower the voltage
+//
+// This keeps the voltage high enough for the frequency at all times.
+// current_level changes only after both steps were acknowledged.
+
 module p3_dvfs_transition_fsm #(
+
+    // Clock cycles to wait for each acknowledgement before giving up.
+    // Must be at least 2: one cycle to see done low, one to see it high.
 
     parameter TIMEOUT_CYCLES = 16
 
@@ -52,25 +65,31 @@ module p3_dvfs_transition_fsm #(
 
     // Internal FSM states
 
-    localparam IDLE           = 3'd0;
-    localparam UP_VOLTAGE     = 3'd1;
-    localparam UP_FREQUENCY   = 3'd2;
-    localparam DOWN_FREQUENCY = 3'd3;
-    localparam DOWN_VOLTAGE   = 3'd4;
-    localparam COMMIT         = 3'd5;
-    localparam ERROR          = 3'd6;
+    localparam IDLE           = 3'd0;   // waiting for an approved transition
+    localparam UP_VOLTAGE     = 3'd1;   // upshift step 1: voltage request
+    localparam UP_FREQUENCY   = 3'd2;   // upshift step 2: PLL request
+    localparam DOWN_FREQUENCY = 3'd3;   // downshift step 1: PLL request
+    localparam DOWN_VOLTAGE   = 3'd4;   // downshift step 2: voltage request
+    localparam COMMIT         = 3'd5;   // update current_level
+    localparam ERROR          = 3'd6;   // acknowledgement timed out
 
 
     reg [2:0] state;
+
+    // Cycles spent waiting for the current acknowledgement
+
     reg [31:0] timeout_count;
 
     // Track that each request has seen done = 0
+    // A done signal that was already high when the request started is
+    // left over from before and must not be accepted
 
     reg volt_seen_busy;
     reg pll_seen_busy;
 
 
     // FSM status signals
+    // Busy from the approval until the commit, and also in ERROR
 
     assign fsm_busy = (state != IDLE);
 
@@ -168,6 +187,10 @@ module p3_dvfs_transition_fsm #(
                 IDLE: begin
 
                     timeout_count <= 32'd0;
+
+                    // Start only for valid levels and a real change.
+                    // Approvals are looked at only here, so a new request
+                    // cannot change the target while a transition is running.
 
                     if (transition_approved &&
                         current_level <= HIGH &&
@@ -322,6 +345,8 @@ module p3_dvfs_transition_fsm #(
                 // --------------------------
 
                 COMMIT: begin
+
+                    // Both steps were acknowledged, so the new level is real now
 
                     current_level <= target_level;
 

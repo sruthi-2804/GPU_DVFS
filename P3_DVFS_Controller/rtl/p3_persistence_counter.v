@@ -1,13 +1,19 @@
 
 `timescale 1ns / 1ps
 
+// Persistence counter.
+// A workload class is trusted only after it has been seen
+// PERSIST_THRESHOLD times in a row. This filters out short spikes.
+// Only samples with class_valid = 1 are counted. A gap without valid
+// samples neither counts nor breaks the streak.
+
 module p3_persistence_counter #(
-    parameter integer PERSIST_THRESHOLD = 3
+    parameter integer PERSIST_THRESHOLD = 3 // valid samples needed in a row
 )(
     input wire clk,
     input wire rst_n,
-    input wire class_valid,
-    input wire [1:0] workload_class,
+    input wire class_valid,          // workload_class is a new valid sample
+    input wire [1:0] workload_class, // 00 IDLE, 01 COMPUTE, 10 MEMORY, 11 MIXED
 
     output reg [1:0] stable_class, //stores the last workload class that reached the persistence threshol
     output reg stable_valid //becomes 1 when a class has persisted long enough
@@ -32,6 +38,7 @@ module p3_persistence_counter #(
     always @(posedge clk or negedge rst_n) begin
 
         if (!rst_n) begin
+            // Nothing is stable after reset
             persist_count   <= 0;
             last_class      <= 2'b00;
             have_last_class <= 1'b0;

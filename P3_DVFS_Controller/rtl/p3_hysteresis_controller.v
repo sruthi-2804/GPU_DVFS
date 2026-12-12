@@ -20,10 +20,23 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 
+// Utilization hysteresis controller.
+// Recommends an operating level from the GPU utilization.
+// The thresholds for going up are higher than the thresholds for going
+// down, so a utilization near one threshold does not flip the level
+// back and forth. Purely combinational.
+//
+//   from LOW    : >= 85 -> HIGH, >= 40 -> MEDIUM
+//   from MEDIUM : >= 75 -> HIGH, <= 25 -> LOW
+//   from HIGH   : <= 15 -> LOW,  <= 55 -> MEDIUM
+//
+// In the final top the policy only uses the direction of this
+// recommendation (up, down or stay), not the exact level.
+
 module p3_hysteresis_controller (
-    input wire [7:0] gpu_utilization,
-    input wire utilization_valid,
-    input wire [1:0] current_level,
+    input wire [7:0] gpu_utilization, // percent, 0 to 100
+    input wire utilization_valid,     // gpu_utilization can be trusted
+    input wire [1:0] current_level,   // level the GPU is running at now
 
     output reg [1:0] recommended_level
 );
@@ -32,6 +45,8 @@ module p3_hysteresis_controller (
     localparam HIGH   = 2'b10;
     
  always @(*) begin
+    // Default: stay at the current level.
+    // This also covers invalid utilization and the invalid level 2'b11.
     recommended_level = current_level;
 
     if (utilization_valid) begin

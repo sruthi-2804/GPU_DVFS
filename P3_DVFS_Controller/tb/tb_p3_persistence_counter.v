@@ -1,5 +1,8 @@
 `timescale 1ns / 1ps
 
+// Self-checking testbench for the persistence counter.
+// The main DUT uses a threshold of 3 valid samples.
+
 module tb_p3_persistence_counter;
 
     reg clk;
@@ -13,10 +16,13 @@ module tb_p3_persistence_counter;
     wire [1:0] stable_class_t1;
     wire stable_valid_t1;
 
+    // Names used by the tests for two of the workload class codes.
+    // 00 is the IDLE class and 10 is the MEMORY class.
     localparam LOW  = 2'b00;
     localparam HIGH = 2'b10;
 
     integer errors;
+    integer c;
 
     // Instantiate Design Under Test
     p3_persistence_counter #(
@@ -312,6 +318,66 @@ if (stable_class_t1 !== LOW || stable_valid_t1 !== 1) begin
 end
 else begin
     $display("PASS: Threshold 1 class change");
+end
+
+// TEST 12: Every workload class needs exactly three samples
+$display("TEST 12: All four classes at the threshold");
+
+for (c = 0; c < 4; c = c + 1) begin
+
+    @(negedge clk);
+    rst_n = 0;
+    @(negedge clk);
+    rst_n = 1;
+
+    send_class(c);
+    send_class(c);
+    #1;
+
+    if (stable_valid !== 0) begin
+        $display("FAIL: class %0d valid after 2 samples", c);
+        errors = errors + 1;
+    end
+    else begin
+        $display("PASS: class %0d not valid after 2 samples", c);
+    end
+
+    send_class(c);
+    #1;
+
+    if (stable_valid !== 1 || stable_class !== c) begin
+        $display("FAIL: class %0d not stable after 3 samples", c);
+        errors = errors + 1;
+    end
+    else begin
+        $display("PASS: class %0d stable after 3 samples", c);
+    end
+
+end
+
+// TEST 13: Alternating classes never become stable
+$display("TEST 13: Alternating classes");
+
+@(negedge clk);
+rst_n = 0;
+@(negedge clk);
+rst_n = 1;
+
+repeat (4) begin
+    send_class(2'b01);
+    send_class(2'b01);
+    send_class(2'b11);
+    send_class(2'b11);
+end
+
+#1;
+
+if (stable_valid !== 0) begin
+    $display("FAIL: alternating classes became stable");
+    errors = errors + 1;
+end
+else begin
+    $display("PASS: alternating classes never stable");
 end
 
         if (errors == 0)

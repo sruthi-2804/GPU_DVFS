@@ -1,6 +1,11 @@
 
 `timescale 1ns / 1ps
 
+// Self-checking testbench for the adaptive residency timer.
+// urgent_change here stands for the already qualified urgent upshift.
+// Urgency is not stored by the timer, so the tests keep it asserted
+// for as long as the SHORT residency should apply.
+
 module tb_p3_adaptive_residency;
 
     reg clk;
@@ -124,8 +129,10 @@ module tb_p3_adaptive_residency;
         check_done(1);
 
         // TEST 3: SHORT residency = 2 cycles
+        // The urgent request stays asserted while waiting
         $display("Testing SHORT residency");
-        start_transition(1, 0);
+        start_transition(0, 0);
+        urgent_change = 1;
         check_done(0);
 
         wait_cycles(1);
@@ -133,6 +140,9 @@ module tb_p3_adaptive_residency;
 
         wait_cycles(1);
         check_done(1);
+
+        @(negedge clk);
+        urgent_change = 0;
 
         // TEST 4: LONG residency = 8 cycles
         $display("Testing LONG residency");
@@ -145,15 +155,28 @@ module tb_p3_adaptive_residency;
         wait_cycles(1);
         check_done(1);
 
-        // TEST 5: Frequent switching overrides urgency
+        // TEST 5: Urgent upshift has priority over frequent switching
+        // LONG was selected, but urgency only needs SHORT
         $display("Testing priority");
-        start_transition(1, 1);
+        start_transition(0, 1);
+        urgent_change = 1;
         check_done(0);
 
-        wait_cycles(2);
+        wait_cycles(1);
         check_done(0);
 
-        wait_cycles(6);
+        wait_cycles(1);
+        check_done(1);
+
+        // Without urgency the LONG residency applies again
+        @(negedge clk);
+        urgent_change = 0;
+        check_done(0);
+
+        wait_cycles(5);
+        check_done(0);
+
+        wait_cycles(1);
         check_done(1);
 
         // TEST 6: Counter saturation
@@ -222,23 +245,27 @@ wait_cycles(1);
 check_done(0);           // Count is 1
 
 @(negedge clk);
-urgent_change = 1;       // Limit is shortened to 2
+urgent_change = 1;       // SHORT applies while urgency is high
 
 wait_cycles(1);          // Count reaches 2
 check_done(1);           // SHORT residency satisfied
 
-if (dut.residency_limit !== 2) begin
-    $display("FAIL: Stored limit not shortened");
+// Urgency is not stored, so the NORMAL limit is still there
+if (dut.residency_limit !== 4) begin
+    $display("FAIL: Stored limit was changed by urgency");
     errors = errors + 1;
 end
 else
-    $display("PASS: Stored limit shortened to 2");
+    $display("PASS: Stored limit is still NORMAL");
 
-wait_cycles(1);
-check_done(1);
-
+// Urgency disappears before a transition started.
+// Count is 2, NORMAL needs 4, so residency blocks again.
 @(negedge clk);
 urgent_change = 0;
+check_done(0);
+
+wait_cycles(2);
+check_done(1);
 
 
 // TEST 10: Back-to-back transition_done pulses
@@ -254,13 +281,13 @@ frequent_switching = 0;
 check_done(0);
 
 @(negedge clk);
-urgent_change = 1;       // Select SHORT for second pulse
+frequent_switching = 1;  // Select LONG for second pulse
 
 @(posedge clk);
 #1;
 
 if (dut.residency_count !== 0 ||
-    dut.residency_limit !== 2) begin
+    dut.residency_limit !== 8) begin
     $display("FAIL: Consecutive completion handling");
     errors = errors + 1;
 end
@@ -271,12 +298,15 @@ check_done(0);
 
 @(negedge clk);
 transition_done = 0;
-urgent_change = 0;
+frequent_switching = 0;
 
 wait_cycles(1);
 check_done(0);
 
-wait_cycles(1);
+wait_cycles(6);          // Count is 7
+check_done(0);
+
+wait_cycles(1);          // Count is 8
 check_done(1);
 
 
@@ -286,12 +316,12 @@ $display("TEST 11: Residency remains complete");
 wait_cycles(5);
 check_done(1);
 
-if (dut.residency_count !== 2) begin
-    $display("FAIL: Counter exceeded SHORT limit");
+if (dut.residency_count !== 8) begin
+    $display("FAIL: Counter exceeded LONG limit");
     errors = errors + 1;
 end
 else
-    $display("PASS: SHORT counter saturation");
+    $display("PASS: LONG counter saturation");
 
 // The remaining tests use separate epoch pulses
 @(negedge clk);
@@ -333,43 +363,115 @@ check_done(0);           // Blocked before the clock edge
 transition_done = 0;
 check_done(0);
 
-// TEST 14: Urgent request shortens NORMAL to SHORT
+// TEST 14: Urgent request during residency, then removed
 $display("TEST 14: Urgent request during residency");
 
 send_epoch();            // Count = 1
 
 @(negedge clk);
 urgent_change = 1;
-
-@(negedge clk);
-urgent_change = 0;
 check_done(0);           // SHORT still needs 2 epochs
 
 send_epoch();            // Count = 2
 check_done(1);
 
-// TEST 15: Frequent switching has priority over urgency
+// The urgent request goes away before any transition started.
+// It must not leave a shortened wait behind (for example for a
+// later downshift), so NORMAL applies again.
+@(negedge clk);
+urgent_change = 0;
+check_done(0);
+
+repeat (2) send_epoch(); // Count = 4
+check_done(1);
+
+// TEST 15: Urgent upshift has priority over frequent switching
 $display("TEST 15: Priority during residency");
 
 start_transition(0, 1);  // LONG = 8 epochs
 frequent_switching = 1;
-urgent_change = 1;
 
-repeat (7) send_epoch();
-check_done(0);
+repeat (2) send_epoch();
+check_done(0);           // LONG without urgency
+
+@(negedge clk);
+urgent_change = 1;
+check_done(1);           // 2 epochs already passed, SHORT is satisfied
 
 if (dut.residency_limit !== 8) begin
-    $display("FAIL: LONG limit was shortened");
+    $display("FAIL: LONG limit was changed");
     errors = errors + 1;
 end
 else
     $display("PASS: LONG limit kept");
 
-send_epoch();
+@(negedge clk);
+urgent_change = 0;
+check_done(0);           // Back to LONG
+
+repeat (5) send_epoch(); // Count = 7
+check_done(0);
+
+send_epoch();            // Count = 8
 check_done(1);
 
 @(negedge clk);
 frequent_switching = 0;
+
+// TEST 16: frequent_switching changing during the residency period
+$display("TEST 16: frequent_switching changes during residency");
+
+// NORMAL is chosen when the transition finishes.
+// frequent_switching going high later does not stretch it.
+start_transition(0, 0);
+frequent_switching = 1;
+
+repeat (3) send_epoch();
+check_done(0);
+
+send_epoch();
+check_done(1);
+
+// LONG is chosen when the transition finishes.
+// frequent_switching going low later does not shorten it.
+start_transition(0, 1);
+
+repeat (4) send_epoch();
+check_done(0);
+
+repeat (4) send_epoch();
+check_done(1);
+
+// TEST 17: Urgency after reset cannot make the wait longer
+$display("TEST 17: Urgency right after reset");
+
+@(negedge clk);
+rst_n = 0;
+
+@(negedge clk);
+rst_n = 1;
+urgent_change = 1;
+check_done(1);           // Nothing to wait for after reset
+
+@(negedge clk);
+urgent_change = 0;
+
+// TEST 18: First epoch_done after a transition counts as one epoch
+$display("TEST 18: SHORT residency in epochs");
+
+start_transition(0, 0);
+urgent_change = 1;
+
+wait_cycles(6);          // Clock cycles alone do not help
+check_done(0);
+
+send_epoch();
+check_done(0);
+
+send_epoch();
+check_done(1);
+
+@(negedge clk);
 urgent_change = 0;
 
         // Final results

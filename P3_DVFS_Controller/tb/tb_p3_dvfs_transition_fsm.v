@@ -1,6 +1,9 @@
 `timescale 1ns / 1ps
 
 
+// Self-checking testbench for the DVFS transition FSM.
+// TIMEOUT_CYCLES is set to 4 so that timeouts are quick to test.
+
 module tb_p3_dvfs_transition_fsm;
 
 localparam LOW     = 2'b00;
@@ -574,6 +577,80 @@ current_level == HIGH &&
 
 voltage_done = 0;
 pll_done = 0;
+
+// Test 33: PLL acknowledgement during the voltage step is ignored
+// Only the acknowledgement that was asked for may move the FSM on
+
+reset_controller;
+
+request_level(HIGH);
+
+tick;
+pll_done = 1;
+tick;
+pll_done = 0;
+
+check(voltage_req &&
+!pll_req &&
+!timeout_error &&
+current_level == LOW,
+"33: PLL acknowledgement ignored during voltage step");
+
+// Test 34: The upshift still completes normally afterwards
+
+ack_voltage;
+
+check(pll_req &&
+!voltage_req,
+"34: Voltage acknowledgement moves on to the PLL step");
+
+ack_pll;
+tick;
+
+check(current_level == HIGH &&
+!fsm_busy,
+"34: Upshift completes after the wrong acknowledgement");
+
+// Test 35: Voltage acknowledgement during the PLL step of a downshift
+
+request_level(LOW);
+
+tick;
+voltage_done = 1;
+tick;
+voltage_done = 0;
+
+check(pll_req &&
+!voltage_req &&
+!timeout_error &&
+current_level == HIGH,
+"35: Voltage acknowledgement ignored during PLL step");
+
+// Test 36: The downshift still completes normally afterwards
+
+ack_pll;
+ack_voltage;
+tick;
+
+check(current_level == LOW &&
+!fsm_busy,
+"36: Downshift completes after the wrong acknowledgement");
+
+// Test 37: Request held high does not start a second transition
+// The level is already LOW, so the same request is ignored
+
+requested_level = LOW;
+transition_approved = 1;
+
+repeat (3) tick;
+
+check(!fsm_busy &&
+!voltage_req &&
+!pll_req &&
+current_level == LOW,
+"37: Repeated request for the current level ignored");
+
+transition_approved = 0;
 
 // Final results
 

@@ -1,6 +1,9 @@
 
 `timescale 1ns / 1ps
 
+// Self-checking testbench for the utilization hysteresis controller.
+// check(current level, utilization, valid, expected recommendation)
+
 module tb_p3_hysteresis_controller;
 
     reg [7:0] gpu_utilization;
@@ -92,7 +95,28 @@ module tb_p3_hysteresis_controller;
         check(LOW,    85, 1, HIGH);
 
         // Test 12: Invalid level (current RTL behavior)
+        // The level is passed through. The policy rejects it.
         check(2'b11, 50, 1, 2'b11);
+
+        // Test 13: One step away from each threshold
+        check(HIGH,   16, 1, MEDIUM);
+        check(MEDIUM, 26, 1, MEDIUM);
+        check(LOW,    39, 1, LOW);
+        check(HIGH,   56, 1, HIGH);
+        check(MEDIUM, 74, 1, MEDIUM);
+        check(LOW,    84, 1, MEDIUM);
+
+        // Test 14: Lowest and highest utilization at every level
+        check(LOW,    0,   1, LOW);
+        check(MEDIUM, 0,   1, LOW);
+        check(HIGH,   0,   1, LOW);
+        check(LOW,    100, 1, HIGH);
+        check(MEDIUM, 100, 1, HIGH);
+        check(HIGH,   100, 1, HIGH);
+
+        // Test 15: Invalid utilization holds every level
+        check(LOW,  90, 0, LOW);
+        check(HIGH, 5,  0, HIGH);
 
         $display("=================================");
         $display("TOTAL CHECKS: %0d", pass_count + fail_count);

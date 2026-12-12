@@ -10,6 +10,9 @@ module tb_p3_persistence_counter;
     wire [1:0] stable_class;
     wire stable_valid;
 
+    wire [1:0] stable_class_t1;
+    wire stable_valid_t1;
+
     localparam LOW  = 2'b00;
     localparam HIGH = 2'b10;
 
@@ -25,6 +28,18 @@ module tb_p3_persistence_counter;
         .workload_class(workload_class),
         .stable_class(stable_class),
         .stable_valid(stable_valid)
+    );
+
+    // Second copy with threshold = 1
+    p3_persistence_counter #(
+        .PERSIST_THRESHOLD(1)
+    ) dut_t1 (
+        .clk(clk),
+        .rst_n(rst_n),
+        .class_valid(class_valid),
+        .workload_class(workload_class),
+        .stable_class(stable_class_t1),
+        .stable_valid(stable_valid_t1)
     );
 
     // Clock period = 10 ns
@@ -89,12 +104,13 @@ module tb_p3_persistence_counter;
         check_output(HIGH, 1);
 
         // TEST 2: Change to LOW
+        // stable_valid drops until LOW has persisted
         $display("TEST 2: Change to LOW");
         send_class(LOW);
-        check_output(HIGH, 1);
+        check_output(HIGH, 0);
 
         send_class(LOW);
-        check_output(HIGH, 1);
+        check_output(HIGH, 0);
 
         send_class(LOW);
         check_output(LOW, 1);
@@ -142,8 +158,8 @@ send_class(HIGH);
 check_output(LOW, 0);
 
 
-// TEST 6: Invalid workload class
-$display("TEST 6: Invalid workload class");
+// TEST 6: MIXED class interrupts the streak
+$display("TEST 6: MIXED class interrupts the streak");
 
 // Reset before test
 @(negedge clk);
@@ -156,7 +172,7 @@ send_class(HIGH);
 send_class(HIGH);
 check_output(LOW, 0);
 
-// Invalid class interrupts the streak
+// MIXED (11) is a valid class and interrupts the HIGH streak
 send_class(2'b11);
 check_output(LOW, 0);
 
@@ -208,6 +224,96 @@ check_output(HIGH, 1);
 // Third consecutive HIGH is accepted
 send_class(HIGH);
 check_output(HIGH, 1);
+
+
+// TEST 8: One different sample cancels the stable class
+$display("TEST 8: Stale stable class");
+
+// HIGH is stable from Test 7
+send_class(LOW);
+check_output(HIGH, 0);
+
+// HIGH returns but must persist again
+send_class(HIGH);
+check_output(HIGH, 0);
+
+send_class(HIGH);
+check_output(HIGH, 0);
+
+send_class(HIGH);
+check_output(HIGH, 1);
+
+
+// TEST 9: Gap in class_valid keeps the stable result
+$display("TEST 9: Gap in class_valid");
+
+// workload_class changes while class_valid = 0
+@(negedge clk);
+workload_class = LOW;
+
+repeat (5) @(negedge clk);
+check_output(HIGH, 1);
+
+if (dut.persist_count !== 3) begin
+    $display("FAIL: Counter changed during gap");
+    errors = errors + 1;
+end
+else begin
+    $display("PASS: Counter held during gap");
+end
+
+
+// TEST 10: MIXED reaches the threshold
+$display("TEST 10: MIXED class");
+
+send_class(2'b11);
+check_output(HIGH, 0);
+
+send_class(2'b11);
+check_output(HIGH, 0);
+
+send_class(2'b11);
+check_output(2'b11, 1);
+
+
+// TEST 11: Threshold = 1
+$display("TEST 11: Threshold = 1");
+
+@(negedge clk);
+rst_n = 0;
+@(negedge clk);
+rst_n = 1;
+
+if (stable_valid_t1 !== 0) begin
+    $display("FAIL: Threshold 1 valid after reset");
+    errors = errors + 1;
+end
+else begin
+    $display("PASS: Threshold 1 not valid after reset");
+end
+
+send_class(HIGH);
+#1;
+
+if (stable_class_t1 !== HIGH || stable_valid_t1 !== 1) begin
+    $display("FAIL: Threshold 1 first sample");
+    errors = errors + 1;
+end
+else begin
+    $display("PASS: Threshold 1 first sample");
+end
+
+send_class(LOW);
+#1;
+
+if (stable_class_t1 !== LOW || stable_valid_t1 !== 1) begin
+    $display("FAIL: Threshold 1 class change");
+    errors = errors + 1;
+end
+else begin
+    $display("PASS: Threshold 1 class change");
+end
+
         if (errors == 0)
             $display("ALL TESTS PASSED");
         else

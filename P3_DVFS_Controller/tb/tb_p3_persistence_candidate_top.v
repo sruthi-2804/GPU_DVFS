@@ -94,22 +94,23 @@ module tb_p3_persistence_candidate_top;
         current_level = 2'b10;
         check(2'b01, 1, 2'b10, 0);
 
-        // IDLE: old stable class retained initially
+        // IDLE: old stable class is no longer valid
         send_class(2'b00);
-        check(2'b01, 1, 2'b10, 0);
+        check(2'b01, 0, 2'b10, 0);
 
         send_class(2'b00);
-        check(2'b01, 1, 2'b10, 0);
+        check(2'b01, 0, 2'b10, 0);
 
         send_class(2'b00);
         check(2'b00, 1, 2'b00, 1);
 
         // MIXED must also reach persistence threshold
+        // Old IDLE class must not approve a change meanwhile
         send_class(2'b11);
-        check(2'b00, 1, 2'b00, 1);
+        check(2'b00, 0, 2'b00, 0);
 
         send_class(2'b11);
-        check(2'b00, 1, 2'b00, 1);
+        check(2'b00, 0, 2'b00, 0);
 
         send_class(2'b11);
         check(2'b11, 1, 2'b01, 1);
@@ -134,6 +135,20 @@ check(2'b00, 0, 2'b00, 0);
 
 send_class(2'b10);
 check(2'b00, 0, 2'b00, 0);
+
+send_class(2'b10);
+check(2'b10, 1, 2'b01, 1);
+
+// One COMPUTE sample removes the approval
+send_class(2'b01);
+check(2'b10, 0, 2'b01, 0);
+
+// MEMORY returns and must persist again
+send_class(2'b10);
+check(2'b10, 0, 2'b01, 0);
+
+send_class(2'b10);
+check(2'b10, 0, 2'b01, 0);
 
 send_class(2'b10);
 check(2'b10, 1, 2'b01, 1);

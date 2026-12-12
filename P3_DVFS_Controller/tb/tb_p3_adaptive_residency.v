@@ -5,6 +5,7 @@ module tb_p3_adaptive_residency;
 
     reg clk;
     reg rst_n;
+    reg epoch_done;
     reg transition_done;
     reg urgent_change;
     reg frequent_switching;
@@ -18,6 +19,7 @@ module tb_p3_adaptive_residency;
     p3_adaptive_residency dut (
         .clk(clk),
         .rst_n(rst_n),
+        .epoch_done(epoch_done),
         .transition_done(transition_done),
         .urgent_change(urgent_change),
         .frequent_switching(frequent_switching),
@@ -65,6 +67,20 @@ module tb_p3_adaptive_residency;
         end
     endtask
 
+    // Generate one epoch pulse
+    task send_epoch;
+        begin
+            @(negedge clk);
+            epoch_done = 1;
+
+            @(posedge clk);
+            #1;
+
+            @(negedge clk);
+            epoch_done = 0;
+        end
+    endtask
+
     // Wait for a specified number of rising edges
     task wait_cycles;
         input integer n;
@@ -85,6 +101,9 @@ module tb_p3_adaptive_residency;
         transition_done = 0;
         urgent_change = 0;
         frequent_switching = 0;
+
+        // Tests 1 to 11 use one epoch per clock cycle
+        epoch_done = 1;
 
         // TEST 1: Reset
         #2;
@@ -200,20 +219,22 @@ check_done(0);
 
 wait_cycles(1);
 
+check_done(0);           // Count is 1
+
 @(negedge clk);
-urgent_change = 1;       // Proposed limit changes to 2
+urgent_change = 1;       // Limit is shortened to 2
 
-wait_cycles(2);          // Count reaches 3
-check_done(0);           // Still blocked
+wait_cycles(1);          // Count reaches 2
+check_done(1);           // SHORT residency satisfied
 
-if (dut.residency_limit !== 4) begin
-    $display("FAIL: Stored limit changed");
+if (dut.residency_limit !== 2) begin
+    $display("FAIL: Stored limit not shortened");
     errors = errors + 1;
 end
 else
-    $display("PASS: Stored limit remains 4");
+    $display("PASS: Stored limit shortened to 2");
 
-wait_cycles(1);          // Count reaches 4
+wait_cycles(1);
 check_done(1);
 
 @(negedge clk);
@@ -271,6 +292,85 @@ if (dut.residency_count !== 2) begin
 end
 else
     $display("PASS: SHORT counter saturation");
+
+// The remaining tests use separate epoch pulses
+@(negedge clk);
+epoch_done = 0;
+
+// TEST 12: Residency counts epochs
+$display("TEST 12: Residency counts epochs");
+
+start_transition(0, 0);  // NORMAL = 4 epochs
+check_done(0);
+
+wait_cycles(10);         // No epoch has ended
+check_done(0);
+
+if (dut.residency_count !== 0) begin
+    $display("FAIL: Counter moved without epoch_done");
+    errors = errors + 1;
+end
+else
+    $display("PASS: Counter waits for epoch_done");
+
+repeat (3) send_epoch();
+check_done(0);
+
+send_epoch();
+check_done(1);
+
+// TEST 13: Not done in the cycle a transition completes
+$display("TEST 13: Completion cycle");
+
+@(negedge clk);
+transition_done = 1;
+check_done(0);           // Blocked before the clock edge
+
+@(posedge clk);
+#1;
+
+@(negedge clk);
+transition_done = 0;
+check_done(0);
+
+// TEST 14: Urgent request shortens NORMAL to SHORT
+$display("TEST 14: Urgent request during residency");
+
+send_epoch();            // Count = 1
+
+@(negedge clk);
+urgent_change = 1;
+
+@(negedge clk);
+urgent_change = 0;
+check_done(0);           // SHORT still needs 2 epochs
+
+send_epoch();            // Count = 2
+check_done(1);
+
+// TEST 15: Frequent switching has priority over urgency
+$display("TEST 15: Priority during residency");
+
+start_transition(0, 1);  // LONG = 8 epochs
+frequent_switching = 1;
+urgent_change = 1;
+
+repeat (7) send_epoch();
+check_done(0);
+
+if (dut.residency_limit !== 8) begin
+    $display("FAIL: LONG limit was shortened");
+    errors = errors + 1;
+end
+else
+    $display("PASS: LONG limit kept");
+
+send_epoch();
+check_done(1);
+
+@(negedge clk);
+frequent_switching = 0;
+urgent_change = 0;
 
         // Final results
         $display("----------------------------");

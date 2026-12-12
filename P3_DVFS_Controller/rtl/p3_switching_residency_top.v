@@ -4,6 +4,7 @@
 module p3_switching_residency_top (
     input wire clk,
     input wire rst_n,
+    input wire epoch_done,
     input wire transition_done,
     input wire urgent_change,
 
@@ -18,6 +19,7 @@ module p3_switching_residency_top (
     ) u_switching_detector (
         .clk(clk),
         .rst_n(rst_n),
+        .epoch_done(epoch_done),
         .transition_done(transition_done),
         .frequent_switching(frequent_switching)
     );
@@ -32,6 +34,7 @@ module p3_switching_residency_top (
     ) u_adaptive_residency (
         .clk(clk),
         .rst_n(rst_n),
+        .epoch_done(epoch_done),
         .transition_done(transition_done),
         .urgent_change(urgent_change),
         .frequent_switching(frequent_switching),

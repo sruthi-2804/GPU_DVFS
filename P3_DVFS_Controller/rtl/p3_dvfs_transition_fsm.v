@@ -25,6 +25,11 @@ module p3_dvfs_transition_fsm #(
     output reg voltage_req,
     output reg pll_req,
 
+    // Target level for the voltage regulator and the PLL
+
+    output reg [1:0] volt_level,
+    output reg [1:0] pll_freq_sel,
+
     // Operating levels
 
     output reg [1:0] current_level,
@@ -59,6 +64,11 @@ module p3_dvfs_transition_fsm #(
     reg [2:0] state;
     reg [31:0] timeout_count;
 
+    // Track that each request has seen done = 0
+
+    reg volt_seen_busy;
+    reg pll_seen_busy;
+
 
     // FSM status signals
 
@@ -73,6 +83,9 @@ module p3_dvfs_transition_fsm #(
 
         voltage_req = 1'b0;
         pll_req = 1'b0;
+
+        volt_level = target_level;
+        pll_freq_sel = target_level;
 
         case (state)
 
@@ -104,6 +117,9 @@ module p3_dvfs_transition_fsm #(
 
         if (!rst_n) begin
 
+            // Logical reset only: clears the controller registers.
+            // It does not move the real voltage or PLL back to LOW.
+
             state <= IDLE;
 
             current_level <= LOW;
@@ -112,6 +128,9 @@ module p3_dvfs_transition_fsm #(
             timeout_count <= 32'd0;
             transition_done <= 1'b0;
 
+            volt_seen_busy <= 1'b0;
+            pll_seen_busy <= 1'b0;
+
         end
 
         else begin
@@ -119,6 +138,25 @@ module p3_dvfs_transition_fsm #(
             // Completion pulse is normally zero
 
             transition_done <= 1'b0;
+
+
+            // Remember acknowledgement went low during the request
+
+            if (state == UP_VOLTAGE || state == DOWN_VOLTAGE) begin
+                if (!voltage_done)
+                    volt_seen_busy <= 1'b1;
+            end
+            else begin
+                volt_seen_busy <= 1'b0;
+            end
+
+            if (state == UP_FREQUENCY || state == DOWN_FREQUENCY) begin
+                if (!pll_done)
+                    pll_seen_busy <= 1'b1;
+            end
+            else begin
+                pll_seen_busy <= 1'b0;
+            end
 
 
             case (state)
@@ -157,7 +195,9 @@ module p3_dvfs_transition_fsm #(
 
                 UP_VOLTAGE: begin
 
-                    if (voltage_done) begin
+                    // Accept only a fresh acknowledgement
+
+                    if (volt_seen_busy && voltage_done) begin
 
                         timeout_count <= 32'd0;
                         state <= UP_FREQUENCY;
@@ -187,7 +227,9 @@ module p3_dvfs_transition_fsm #(
 
                 UP_FREQUENCY: begin
 
-                    if (pll_done) begin
+                    // Accept only a fresh acknowledgement
+
+                    if (pll_seen_busy && pll_done) begin
 
                         timeout_count <= 32'd0;
                         state <= COMMIT;
@@ -217,7 +259,9 @@ module p3_dvfs_transition_fsm #(
 
                 DOWN_FREQUENCY: begin
 
-                    if (pll_done) begin
+                    // Accept only a fresh acknowledgement
+
+                    if (pll_seen_busy && pll_done) begin
 
                         timeout_count <= 32'd0;
                         state <= DOWN_VOLTAGE;
@@ -247,7 +291,9 @@ module p3_dvfs_transition_fsm #(
 
                 DOWN_VOLTAGE: begin
 
-                    if (voltage_done) begin
+                    // Accept only a fresh acknowledgement
+
+                    if (volt_seen_busy && voltage_done) begin
 
                         timeout_count <= 32'd0;
                         state <= COMMIT;

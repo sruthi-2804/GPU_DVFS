@@ -13,7 +13,7 @@ module p3_persistence_counter #(
     output reg stable_valid //becomes 1 when a class has persisted long enough
 );
 
-//stable_valid does not automatically return to 0 when the workload changes. Once asserted, it stays high until reset
+//stable_valid returns to 0 as soon as a different valid class arrives. It goes high again only after the new class has persisted
 
     // Calculate counter width
     localparam integer COUNT_WIDTH =
@@ -53,6 +53,11 @@ module p3_persistence_counter #(
                 if (PERSIST_THRESHOLD == 1) begin
                     stable_class <= workload_class;
                     stable_valid <= 1'b1;
+                end
+
+                // Old stable class is no longer trusted
+                else begin
+                    stable_valid <= 1'b0;
                 end
             end
 

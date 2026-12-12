@@ -4,6 +4,7 @@ module tb_p3_switching_residency_top;
 
     reg clk;
     reg rst_n;
+    reg epoch_done;
     reg transition_done;
     reg urgent_change;
 
@@ -17,6 +18,7 @@ module tb_p3_switching_residency_top;
     p3_switching_residency_top uut (
         .clk(clk),
         .rst_n(rst_n),
+        .epoch_done(epoch_done),
         .transition_done(transition_done),
         .urgent_change(urgent_change),
         .frequent_switching(frequent_switching),
@@ -64,6 +66,17 @@ module tb_p3_switching_residency_top;
         end
     endtask
 
+    // Generate one epoch pulse
+    task send_epoch;
+        begin
+            @(negedge clk);
+            epoch_done = 1;
+
+            @(negedge clk);
+            epoch_done = 0;
+        end
+    endtask
+
     // Wait for n rising clock edges
     task wait_cycles;
         input integer n;
@@ -94,6 +107,9 @@ module tb_p3_switching_residency_top;
         urgent_change = 0;
         tests = 0;
         errors = 0;
+
+        // Tests 1 to 9 use one epoch per clock cycle
+        epoch_done = 1;
 
         // TEST 1: Reset
         $display("TEST 1: Reset");
@@ -174,6 +190,40 @@ module tb_p3_switching_residency_top;
         $display("TEST 8: Reset both modules");
 
         reset_dut();
+        check_outputs(0, 1);
+
+        // TEST 9: Third transition already gets LONG residency
+        $display("TEST 9: LONG applied to the third transition");
+
+        send_transition();
+        send_transition();
+        send_transition();
+
+        // NORMAL would already be done after 5 epochs
+        wait_cycles(5);
+        check_outputs(1, 0);
+
+        wait_cycles(2);
+        check_outputs(1, 0);
+
+        // LONG = 8 epochs
+        wait_cycles(1);
+        check_outputs(1, 1);
+
+        // TEST 10: Separate epoch pulses
+        $display("TEST 10: Epoch time base");
+
+        epoch_done = 0;
+        reset_dut();
+
+        send_transition();
+        wait_cycles(10);
+        check_outputs(0, 0);
+
+        repeat (3) send_epoch();
+        check_outputs(0, 0);
+
+        send_epoch();
         check_outputs(0, 1);
 
         // Final summary

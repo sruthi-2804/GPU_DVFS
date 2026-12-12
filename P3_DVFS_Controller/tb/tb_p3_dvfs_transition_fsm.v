@@ -20,6 +20,9 @@ reg pll_done;
 wire voltage_req;
 wire pll_req;
 
+wire [1:0] volt_level;
+wire [1:0] pll_freq_sel;
+
 wire [1:0] current_level;
 wire [1:0] target_level;
 
@@ -47,6 +50,9 @@ p3_dvfs_transition_fsm #(
 
 .voltage_req(voltage_req),
 .pll_req(pll_req),
+
+.volt_level(volt_level),
+.pll_freq_sel(pll_freq_sel),
 
 .current_level(current_level),
 .target_level(target_level),
@@ -112,9 +118,12 @@ end
 endtask
 
 // Generate voltage acknowledgement
+// The FSM must see voltage_done low before it goes high
 
 task ack_voltage;
 begin
+
+tick;
 
 voltage_done = 1;
 tick;
@@ -124,9 +133,12 @@ end
 endtask
 
 // Generate PLL acknowledgement
+// The FSM must see pll_done low before it goes high
 
 task ack_pll;
 begin
+
+tick;
 
 pll_done = 1;
 tick;
@@ -396,6 +408,172 @@ check(timeout_error &&
 current_level == MEDIUM &&
 !transition_done,
 "22: Downshift voltage timeout");
+
+// Test 23: Stale voltage acknowledgement
+
+reset_controller;
+
+voltage_done = 1;
+
+request_level(HIGH);
+
+repeat (2) tick;
+
+check(voltage_req &&
+!pll_req &&
+current_level == LOW,
+"23: Stale voltage acknowledgement ignored");
+
+// Test 24: Fresh voltage acknowledgement
+
+voltage_done = 0;
+tick;
+
+voltage_done = 1;
+tick;
+voltage_done = 0;
+
+check(!voltage_req &&
+pll_req &&
+!timeout_error,
+"24: Fresh voltage acknowledgement accepted");
+
+// Test 25: Stale PLL acknowledgement
+
+pll_done = 1;
+
+repeat (2) tick;
+
+check(pll_req &&
+current_level == LOW &&
+!transition_done &&
+!timeout_error,
+"25: Stale PLL acknowledgement ignored");
+
+// Test 26: Acknowledgement stuck high
+
+repeat (2) tick;
+
+check(timeout_error &&
+current_level == LOW &&
+!pll_req &&
+!transition_done,
+"26: Stuck acknowledgement times out without commit");
+
+pll_done = 0;
+
+// Test 27: Acknowledgement on the last permitted cycle
+
+reset_controller;
+
+request_level(HIGH);
+
+repeat (3) tick;
+
+voltage_done = 1;
+tick;
+voltage_done = 0;
+
+check(pll_req &&
+!voltage_req &&
+!timeout_error,
+"27: Last-cycle acknowledgement beats timeout");
+
+// Test 28: Acknowledgement after timeout
+
+reset_controller;
+
+request_level(HIGH);
+
+repeat (4) tick;
+
+voltage_done = 1;
+repeat (2) tick;
+voltage_done = 0;
+
+check(timeout_error &&
+fsm_busy &&
+current_level == LOW &&
+!voltage_req &&
+!pll_req,
+"28: Late acknowledgement cannot leave ERROR");
+
+// Test 29: Downshift PLL timeout
+
+reset_controller;
+
+request_level(HIGH);
+
+ack_voltage;
+ack_pll;
+tick;
+
+request_level(LOW);
+
+repeat (4) tick;
+
+check(timeout_error &&
+current_level == HIGH &&
+!pll_req &&
+!voltage_req &&
+!transition_done,
+"29: Downshift PLL timeout");
+
+// Test 30: Tracking clears between transitions
+
+reset_controller;
+
+request_level(MEDIUM);
+
+ack_voltage;
+ack_pll;
+tick;
+
+voltage_done = 1;
+
+request_level(HIGH);
+
+repeat (2) tick;
+
+check(voltage_req &&
+!pll_req &&
+current_level == MEDIUM,
+"30: Old acknowledgement not reused by next transition");
+
+// Test 31: Target level outputs
+
+check(volt_level == HIGH &&
+pll_freq_sel == HIGH &&
+target_level == HIGH,
+"31: volt_level and pll_freq_sel show target");
+
+voltage_done = 0;
+
+// Test 32: Stale acknowledgements on downshift
+
+reset_controller;
+
+request_level(HIGH);
+
+ack_voltage;
+ack_pll;
+tick;
+
+voltage_done = 1;
+pll_done = 1;
+
+request_level(LOW);
+
+repeat (2) tick;
+
+check(pll_req &&
+!voltage_req &&
+current_level == HIGH &&
+!transition_done,
+"32: Stale acknowledgements ignored on downshift");
+
+voltage_done = 0;
+pll_done = 0;
 
 // Final results
 

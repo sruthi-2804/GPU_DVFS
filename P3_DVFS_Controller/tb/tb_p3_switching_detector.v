@@ -5,6 +5,7 @@ module tb_p3_switching_detector;
 
     reg clk;
     reg rst_n;
+    reg epoch_done;
     reg transition_done;
 
     wire frequent_switching;
@@ -19,6 +20,7 @@ module tb_p3_switching_detector;
     ) uut (
         .clk(clk),
         .rst_n(rst_n),
+        .epoch_done(epoch_done),
         .transition_done(transition_done),
         .frequent_switching(frequent_switching)
     );
@@ -61,6 +63,17 @@ module tb_p3_switching_detector;
         end
     endtask
 
+    // Generate one epoch pulse
+    task send_epoch;
+        begin
+            @(negedge clk);
+            epoch_done = 1;
+
+            @(negedge clk);
+            epoch_done = 0;
+        end
+    endtask
+
     // Wait for n clock cycles
     task wait_cycles;
         input integer n;
@@ -76,6 +89,9 @@ module tb_p3_switching_detector;
         rst_n = 0;
         transition_done = 0;
         tests = 0;
+
+        // Tests 1 to 11 use one epoch per clock cycle
+        epoch_done = 1;
         errors = 0;
 
         // TEST 1: Reset
@@ -167,6 +183,85 @@ module tb_p3_switching_detector;
 
         // One more cycle removes the oldest event.
         wait_cycles(1);
+        check_output(0);
+
+        // The remaining tests use separate epoch pulses
+        epoch_done = 0;
+
+        // TEST 12: Transition between epochs is not lost
+        $display("TEST 12: Transition between epochs");
+
+        rst_n = 0;
+        check_output(0);
+        rst_n = 1;
+
+        send_transition();
+        wait_cycles(5);
+
+        tests = tests + 1;
+        if (uut.transition_pending !== 1 ||
+            uut.transition_history !== 0) begin
+            errors = errors + 1;
+            $display("FAIL: Test %0d, transition not held", tests);
+        end
+        else
+            $display("PASS: Test %0d, transition held until epoch", tests);
+
+        send_epoch();
+
+        tests = tests + 1;
+        if (uut.transition_pending !== 0 ||
+            uut.transition_history !== 1) begin
+            errors = errors + 1;
+            $display("FAIL: Test %0d, transition not recorded", tests);
+        end
+        else
+            $display("PASS: Test %0d, transition recorded at epoch", tests);
+
+        // TEST 13: Third transition is detected immediately
+        $display("TEST 13: Immediate detection");
+
+        send_transition();
+        send_epoch();
+        check_output(0);
+
+        @(negedge clk);
+        transition_done = 1;
+        check_output(1);
+
+        @(negedge clk);
+        transition_done = 0;
+        check_output(1);
+
+        // TEST 14: Clock cycles alone do not expire the window
+        $display("TEST 14: Window counts epochs");
+
+        wait_cycles(40);
+        check_output(1);
+
+        // Oldest event leaves after 16 epochs
+        send_epoch();
+        check_output(1);
+
+        repeat (13) send_epoch();
+        check_output(1);
+
+        send_epoch();
+        check_output(0);
+
+        // TEST 15: Transitions inside one epoch are recorded once
+        $display("TEST 15: Several transitions in one epoch");
+
+        rst_n = 0;
+        check_output(0);
+        rst_n = 1;
+
+        send_transition();
+        send_transition();
+        send_transition();
+        check_output(0);
+
+        send_epoch();
         check_output(0);
 
         // Final results

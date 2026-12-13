@@ -2,14 +2,10 @@
 `timescale 1ns / 1ps
 
 // DVFS transition FSM.
-// Carries out an approved change of operating level in a safe order
-// and is the only owner of current_level.
-//
+// Carries out an approved change of operating level in a safe order and is the only owner of current_level.
 //   Upshift   : raise the voltage first, then raise the frequency
 //   Downshift : lower the frequency first, then lower the voltage
-//
-// This keeps the voltage high enough for the frequency at all times.
-// current_level changes only after both steps were acknowledged.
+// This keeps the voltage high enough for the frequency at all times . current_level changes only after both steps were acknowledged.
 
 module p3_dvfs_transition_fsm #(
 

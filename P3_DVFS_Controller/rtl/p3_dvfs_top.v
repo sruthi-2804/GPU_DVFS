@@ -6,7 +6,7 @@
 // Data flow:
 //   workload class -> persistence counter -> candidate selector
 //   GPU utilization -> hysteresis controller
-//   candidate -> P1 transition-cost table -> break-even comparator
+//   candidate -> transition-cost lookup -> break-even comparator
 //   all of the above -> transition-aware policy -> transition FSM
 //
 // The FSM is the only owner of current_level.
@@ -34,9 +34,11 @@ module p3_dvfs_top #(
     parameter POWER_MEDIUM_MW = 70,
     parameter POWER_HIGH_MW   = 100,
 
-    // SYNTHETIC transition energy in femtojoules (the unit of P1's table).
+    // SYNTHETIC transition energy in femtojoules.
     // 1 nJ = 1,000,000 fJ, so 360000000 fJ = 360 nJ.
-    // These are example numbers, not characterized P1 results.
+    // These are example numbers for standalone testing.
+    // They will be replaced by the real P1 transition costs when the
+    // whole system is integrated.
     // A value of 0 means "not characterized" and blocks that transition.
     parameter ENERGY_LOW_MED_FJ  = 450000000,   // 450 nJ
     parameter ENERGY_LOW_HIGH_FJ = 900000000,   // 900 nJ
@@ -126,8 +128,8 @@ module p3_dvfs_top #(
     wire urgent_upshift;
 
     // Transition cost
-    wire [31:0] energy_fj;
-    wire table_valid;
+    reg [31:0] energy_fj;
+    reg table_valid;
     wire cost_valid;
     reg [31:0] transition_cost;
 
@@ -227,51 +229,74 @@ module p3_dvfs_top #(
     );
 
 
-    // 6. P1 transition-cost table
-    // Reused without changes. Only the energy parameters are overridden
-    // with the synthetic values above. The settling outputs are not used.
-    // The table tells us whether the pair of levels is valid and whether
-    // its energy has been characterized.
+    // 6. Transition-cost lookup
+    // Standalone synthetic costs, kept inside P3 so that this design
+    // does not need any P1 file.
+    // For each pair of levels it gives the energy in fJ and the same
+    // cost in nJ, the unit the comparator uses.
+    //
+    // Dropping the fraction does not change the decision: the saved energy is a whole number of nJ, so "saved > 360.5" and "saved > 360" give the same answer.
+    // The parameters are 32-bit integers, so the largest cost is 2147 nJ.
+    //
+    // table_valid is 0 only when one of the two levels is the invalid
+    // code 11.
 
-    p1_pll_transition_cost #(
-        .ENERGY_LOW_MED_FJ(ENERGY_LOW_MED_FJ),
-        .ENERGY_LOW_HIGH_FJ(ENERGY_LOW_HIGH_FJ),
-        .ENERGY_MED_LOW_FJ(ENERGY_MED_LOW_FJ),
-        .ENERGY_MED_HIGH_FJ(ENERGY_MED_HIGH_FJ),
-        .ENERGY_HIGH_LOW_FJ(ENERGY_HIGH_LOW_FJ),
-        .ENERGY_HIGH_MED_FJ(ENERGY_HIGH_MED_FJ)
-    ) u_cost (
-        .from_sel(current_level),
-        .to_sel(candidate_state),
-        .settle_ps(),
-        .settle_cycles(),
-        .energy_fj(energy_fj),
-        .cost_valid(table_valid)
-    );
+    always @(*) begin
 
-    // In P1's table an energy of 0 means "not characterized".
+        table_valid = 1'b1;
+
+        case ({current_level, candidate_state})
+
+            {LOW, MEDIUM}: begin
+                energy_fj       = ENERGY_LOW_MED_FJ;
+                transition_cost = COST_LOW_MED_NJ;
+            end
+
+            {LOW, HIGH}: begin
+                energy_fj       = ENERGY_LOW_HIGH_FJ;
+                transition_cost = COST_LOW_HIGH_NJ;
+            end
+
+            {MEDIUM, LOW}: begin
+                energy_fj       = ENERGY_MED_LOW_FJ;
+                transition_cost = COST_MED_LOW_NJ;
+            end
+
+            {MEDIUM, HIGH}: begin
+                energy_fj       = ENERGY_MED_HIGH_FJ;
+                transition_cost = COST_MED_HIGH_NJ;
+            end
+
+            {HIGH, LOW}: begin
+                energy_fj       = ENERGY_HIGH_LOW_FJ;
+                transition_cost = COST_HIGH_LOW_NJ;
+            end
+
+            {HIGH, MEDIUM}: begin
+                energy_fj       = ENERGY_HIGH_MED_FJ;
+                transition_cost = COST_HIGH_MED_NJ;
+            end
+
+            // Same level on both sides: no transition, so no cost
+            {LOW, LOW}, {MEDIUM, MEDIUM}, {HIGH, HIGH}: begin
+                energy_fj       = 32'd0;
+                transition_cost = 32'd0;
+            end
+
+            // Invalid level code on either side
+            default: begin
+                energy_fj       = 32'd0;
+                transition_cost = 32'd0;
+                table_valid     = 1'b0;
+            end
+
+        endcase
+    end
+
+    // An energy of 0 means "not characterized".
     // Do not treat that as a free transition. Mark the cost as unknown.
 
     assign cost_valid = table_valid && (energy_fj != 32'd0);
-
-    // Cost of the same transition in nJ, the unit the comparator uses.
-    // Dropping the fraction does not change the decision: the saved energy
-    // is a whole number of nJ, so "saved > 360.5" and "saved > 360" give
-    // the same answer.
-    // The parameters are 32-bit integers, so the largest cost is 2147 nJ.
-    // (Dividing energy_fj here instead would need a large, slow divider.)
-
-    always @(*) begin
-        case ({current_level, candidate_state})
-            {LOW, MEDIUM}:  transition_cost = COST_LOW_MED_NJ;
-            {LOW, HIGH}:    transition_cost = COST_LOW_HIGH_NJ;
-            {MEDIUM, LOW}:  transition_cost = COST_MED_LOW_NJ;
-            {MEDIUM, HIGH}: transition_cost = COST_MED_HIGH_NJ;
-            {HIGH, LOW}:    transition_cost = COST_HIGH_LOW_NJ;
-            {HIGH, MEDIUM}: transition_cost = COST_HIGH_MED_NJ;
-            default:        transition_cost = 32'd0;   // no transition
-        endcase
-    end
 
 
     // Synthetic power of the current level, in mW

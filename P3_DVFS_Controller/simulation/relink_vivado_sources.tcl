@@ -20,10 +20,12 @@
 # WHAT IT DOES NOT DO
 #   - Nothing is deleted from disk. remove_files only drops the project's
 #     reference; the old file stays where it was until you remove it by hand.
-#   - P1-owned sources (p1_*.v, tb_p1_*.v) are never touched. The project keeps
-#     referencing them from the P1 checkout. In particular the copy of
-#     P1_PLL/rtl/p1_pll_transition_cost.v on the P3 branch is NOT added to the
-#     project, because that would define the module twice.
+#   - P1 files are never deleted or edited. They stay in the P1 checkout.
+#
+# P1 REFERENCES
+#   The standalone P3 design no longer uses any P1 module. Every P1 source and
+#   P1 testbench reference (p1_*.v, tb_p1_*.v) is therefore dropped from this
+#   project. Only the reference is removed, the files stay in the P1 checkout.
 #
 # TOPS
 #   Once the final top module and its testbench exist in the worktree, the
@@ -109,6 +111,23 @@ foreach t $targets {
     incr n_added
 }
 
+# Drop every P1 reference from the project. P3 is standalone now and has its
+# own transition costs, so no P1 file is needed. remove_files only removes the
+# reference, the file itself stays in the P1 checkout.
+set n_p1_removed 0
+foreach fs {sources_1 sim_1} {
+    set rawpaths {}
+    foreach old [get_files -quiet -of_objects [get_filesets $fs] -filter {NAME =~ "*/p1_*.v" || NAME =~ "*/tb_p1_*.v"}] {
+        lappend rawpaths [get_property NAME $old]
+    }
+    foreach rawpath [lsort -unique $rawpaths] {
+        if {[llength [get_files -quiet -of_objects [get_filesets $fs] $rawpath]] == 0} { continue }
+        remove_files -fileset [get_filesets $fs] $rawpath
+        puts "REMOVED P1 reference -> [file normalize $rawpath]"
+        incr n_p1_removed
+    }
+}
+
 # Use the final P3 top and its testbench when both exist in the worktree,
 # otherwise restore the tops exactly as they were.
 if {[file exists "$repo/rtl/p3_dvfs_top.v"] && [file exists "$repo/tb/tb_p3_dvfs_top.v"]} {
@@ -133,16 +152,16 @@ foreach f [lsort [get_files -quiet *p3_*.v]] {
     set p [file normalize $f]
     if {[string match -nocase "$repo/*" $p]} {
         puts "  ok     $p"
-    } elseif {[string match "tb_p1_*" [file tail $p]]} {
-        puts "  P1     $p   (P1-owned testbench, left untouched)"
     } else {
         puts "  STRAY  $p"
         incr stray
     }
 }
 
-puts "\n--- P1 source references (left untouched) ---"
-foreach f [lsort [get_files -quiet *p1_*.v]] { puts "  [file normalize $f]" }
+puts "\n--- P1 source references (there should be none) ---"
+set p1_left [lsort [get_files -quiet *p1_*.v]]
+foreach f $p1_left { puts "  STILL REFERENCED  [file normalize $f]" }
+if {[llength $p1_left] == 0} { puts "  none" }
 
 # Duplicate-module check across every Verilog file in the project.
 puts "\n--- Duplicate module check ---"
@@ -199,4 +218,4 @@ if {[llength $other_checkout]} {
     foreach o $other_checkout { puts "  $o" }
 }
 
-puts "\nSummary: $n_added added, $n_already already linked, $stray stray P3 references, $dups duplicate modules."
+puts "\nSummary: $n_added added, $n_already already linked, $n_p1_removed P1 references removed, [llength $p1_left] P1 references left, $stray stray P3 references, $dups duplicate modules."

@@ -62,8 +62,7 @@ module p3_transition_aware_policy (
 
 
     // Hysteresis arbitration.
-    // The candidate chooses the target level. The utilization only has to
-    // agree with the direction, not with the exact level.
+    // The candidate chooses the target level. The utilization only has to agree with the direction, not with the exact level.
     // Example: LOW now, candidate HIGH, utilization says MEDIUM -> allowed.
     // If utilization says "stay" or the opposite direction -> rejected.
 
@@ -74,11 +73,9 @@ module p3_transition_aware_policy (
          (downshift && (recommended_level < current_level)));
 
 
-    // An urgent request only counts for a valid, persistent upshift
-    // that the utilization also agrees with.
+    // An urgent request only counts for a valid, persistent upshift that the utilization also agrees with.
     // It never applies to a downshift.
-    // This signal does not depend on residency_ok, so sending it to the
-    // residency timer does not create a combinational loop.
+    // This signal does not depend on residency_ok, so sending it to the residency timer does not create a combinational loop.
 
     assign urgent_upshift =
         urgent_change   &&
@@ -112,8 +109,7 @@ module p3_transition_aware_policy (
 
             // CASE 1: Upshift
             // Not checked against transition_worthy or performance_ok.
-            // The comparator only measures energy saved, which is zero for
-            // an upshift, and going faster cannot break the performance need.
+            // The comparator only measures energy saved, which is zero for an upshift, and going faster cannot break the performance need.
 
             if (upshift) begin
 
@@ -124,8 +120,7 @@ module p3_transition_aware_policy (
 
 
             // CASE 2: Downshift
-            // Must save more energy than the transition costs
-            // and must still meet the performance requirement.
+            // Must save more energy than the transition costs and must still meet the performance requirement.
 
             else if (downshift) begin
 
